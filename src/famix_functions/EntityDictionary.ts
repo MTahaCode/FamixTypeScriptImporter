@@ -474,7 +474,7 @@ export class EntityDictionary {
         initFQN(property, fmxProperty);
         this.makeFamixIndexFileAnchor(property, fmxProperty);
 
-        this.createOrGetFamixEntityTyping(fmxProperty, fmxType);
+        this.createOrGetFamixEntityTyping(fmxProperty, fmxType, property);
 
         this.famixRep.addElement(fmxProperty);
 
@@ -664,7 +664,7 @@ export class EntityDictionary {
         initFQN(param, fmxParam);
         this.makeFamixIndexFileAnchor(param, fmxParam);
 
-        this.createOrGetFamixEntityTyping(fmxParam, fmxType);
+        this.createOrGetFamixEntityTyping(fmxParam, fmxType, param);
 
         this.famixRep.addElement(fmxParam);
 
@@ -817,7 +817,7 @@ export class EntityDictionary {
         initFQN(variable, fmxVariable);
         this.makeFamixIndexFileAnchor(variable, fmxVariable);
 
-        this.createOrGetFamixEntityTyping(fmxVariable, fmxType);
+        this.createOrGetFamixEntityTyping(fmxVariable, fmxType, variable);
     
         this.famixRep.addElement(fmxVariable);
     
@@ -839,13 +839,11 @@ export class EntityDictionary {
 
         let fmxEntityTyping: Famix.EntityTyping | Famix.ParametricEntityTyping = new Famix.EntityTyping();
 
-        if (tsMorphElement && (TypeNode.isFunctionDeclaration(tsMorphElement) || TypeNode.isMethodDeclaration(tsMorphElement) || TypeNode.isArrowFunction(tsMorphElement))) {
-            const isParameterized = tsMorphElement.getTypeParameters().length > 0;
-            if (isParameterized) {
-                // Call-site concretizations live on ParametricInvocation
-                // (see createFamixConcretizationFunctionInstantiation).
-                fmxEntityTyping = new Famix.ParametricEntityTyping();
-            }
+        // Parametric when the written declared type uses a generic class/interface
+        // Concretizations are added later.
+        const declaredTypeNode = tsMorphElement ? this.getDeclaredTypeNode(tsMorphElement) : undefined;
+        if (declaredTypeNode && this.getConcretizingTypeReferences(declaredTypeNode).length > 0) {
+            fmxEntityTyping = new Famix.ParametricEntityTyping();
         }
 
         fmxEntityTyping.typedEntity = entity;
@@ -856,6 +854,48 @@ export class EntityDictionary {
         this.famixRep.addElement(fmxEntityTyping);
 
         return fmxEntityTyping;
+    }
+
+    /**
+     * Return returnType for Functions or Methods, and type for Variables, Parameters, Properties.
+     */
+    private getDeclaredTypeNode(element: Node): TypeNode | undefined {
+        if (Node.isFunctionDeclaration(element) || Node.isMethodDeclaration(element) || Node.isMethodSignature(element)
+            || Node.isArrowFunction(element) || Node.isFunctionExpression(element)
+            || Node.isGetAccessorDeclaration(element) || Node.isSetAccessorDeclaration(element)) {
+            return element.getReturnTypeNode();
+        }
+        if (Node.isVariableDeclaration(element) || Node.isParameterDeclaration(element)
+            || Node.isPropertyDeclaration(element) || Node.isPropertySignature(element)) {
+            return element.getTypeNode();
+        }
+        return undefined;
+    }
+
+    /**
+     * Recursively finds all types for the node
+     */
+    private getConcretizingTypeReferences(typeNode: TypeNode): { reference: Node; declaration: ClassDeclaration | InterfaceDeclaration }[] {
+        const candidates = [typeNode, ...typeNode.getDescendantsOfKind(SyntaxKind.TypeReference)];
+        const result: { reference: Node; declaration: ClassDeclaration | InterfaceDeclaration }[] = [];
+        for (const candidate of candidates) {
+            if (!Node.isTypeReference(candidate)) continue;
+            const typeArguments = candidate.getTypeArguments();
+            if (typeArguments.length === 0) continue;
+
+            const declaration = candidate.getTypeName().getSymbol()?.getDeclarations()
+                .find(d => Node.isClassDeclaration(d) || Node.isInterfaceDeclaration(d)) as ClassDeclaration | InterfaceDeclaration | undefined;
+            if (!declaration || declaration.getTypeParameters().length === 0) continue;
+            const sourceFile = declaration.getSourceFile();
+            if (sourceFile.isDeclarationFile() || sourceFile.isFromExternalLibrary()) continue;
+
+            const genParams = declaration.getTypeParameters().map(p => p.getText());
+            const conParams = typeArguments.map(a => a.getText());
+            if (Helpers.arraysAreEqual(conParams, genParams)) continue;
+
+            result.push({ reference: candidate, declaration });
+        }
+        return result;
     }
 
     /**
@@ -1887,58 +1927,47 @@ export class EntityDictionary {
      * class UserService {
      *     private repo: Repository<User>;
      * }
-     * // -> ParametricEntityTyping(typedEntity: repo, declaredType: Repository)
+     * // -> repo.typing is a ParametricEntityTyping(typedEntity: repo, declaredType: Repository)
      * //    Concretization(typeParameter: T, typeArgument: User)
      * ```
+     * The ParametricEntityTyping itself is created with the typed entity (createOrGetFamixEntityTyping);
+     * this only adds the concretizations to it, once the generic's type parameters exist.
+     * Also covers wrapped uses such as `Repository<User>[]` or `Repository<User> | null`.
      */
     public createFamixConcretizationTypeInstanciation(element: InterfaceDeclaration | ClassDeclaration) {
+        if (element.getTypeParameters().length === 0) return;
 
-        const isGeneric = element.getTypeParameters().length > 0;
-        if (isGeneric) {
-            const genParams = element.getTypeParameters().map(param => param.getText());
-            const uses = element.findReferencesAsNodes();
-            uses.forEach(use => {
-                let parentNode = use.getParent();
-                while (parentNode) {
-                    if (parentNode.getKind() === SyntaxKind.TypeReference) {
-                        const typeReferenceNode = parentNode.asKind(SyntaxKind.TypeReference);
-                        if (!typeReferenceNode) {
-                            throw new Error(`TypeReferenceNode not found for ${parentNode.getText()}`);
-                        }
-                        const typeReferenceNodeIsGeneric = typeReferenceNode.getTypeArguments().length > 0;
-                        if (typeReferenceNodeIsGeneric) { 
-                            logger.debug(`Found a generic type reference: ${typeReferenceNode.getText()}`);
-                        }
-                        const args = typeReferenceNode.getTypeArguments();
-                        const conParams = typeReferenceNode.getTypeArguments().map(param => param.getText());
-                        if (!Helpers.arraysAreEqual(conParams, genParams)) {
-                            let genElement;
-                            if (element instanceof ClassDeclaration) {
-                                genElement = this.createOrGetFamixClass(element) as Famix.ParametricClass;
-                            } else {
-                                genElement = this.createOrGetFamixInterface(element) as Famix.ParametricInterface;
-                            }
-                            const typedEntityNode = typeReferenceNode.getParent();
-                            const typedEntityFQN = typedEntityNode ? FQNFunctions.getFQN(typedEntityNode) : undefined;
-                            const fmxTypedEntity = typedEntityFQN
-                                ? this.famixRep.getFamixEntityByFullyQualifiedName(typedEntityFQN) as Famix.BehavioralEntity | Famix.StructuralEntity
-                                : undefined;
+        const genElement = element instanceof ClassDeclaration
+            ? this.createOrGetFamixClass(element) as Famix.ParametricClass
+            : this.createOrGetFamixInterface(element) as Famix.ParametricInterface;
 
-                            if (fmxTypedEntity) {
-                                const fmxParametricEntityTyping = new Famix.ParametricEntityTyping();
-                                fmxParametricEntityTyping.typedEntity = fmxTypedEntity;
-                                fmxParametricEntityTyping.declaredType = genElement;
-                                this.famixRep.addElement(fmxParametricEntityTyping);
+        element.findReferencesAsNodes().forEach(use => {
+            const typeReferenceNode = use.getParentIfKind(SyntaxKind.TypeReference);
+            if (!typeReferenceNode) return;
 
-                                this.createFamixConcretization(genElement, args, fmxParametricEntityTyping);
-                            }
-                        }
-                        break;
-                    }
-                    parentNode = parentNode.getParent();
-                }
+            // the declaration whose written type contains this reference
+            const typedEntityNode = typeReferenceNode.getAncestors().find(ancestor => {
+                const declaredTypeNode = this.getDeclaredTypeNode(ancestor);
+                return declaredTypeNode !== undefined
+                    && declaredTypeNode.getPos() <= typeReferenceNode.getPos()
+                    && typeReferenceNode.getEnd() <= declaredTypeNode.getEnd();
             });
-        }
+            if (!typedEntityNode) return;
+
+            const declaredTypeNode = this.getDeclaredTypeNode(typedEntityNode)!;
+            const isConcretizing = this.getConcretizingTypeReferences(declaredTypeNode)
+                .some(r => r.reference === typeReferenceNode);
+            if (!isConcretizing) return;
+
+            const fmxTypedEntity = this.famixRep.getFamixEntityByFullyQualifiedName(FQNFunctions.getFQN(typedEntityNode)) as Famix.BehavioralEntity | Famix.StructuralEntity | undefined;
+            const fmxTyping = fmxTypedEntity?.typing;
+            if (!(fmxTyping instanceof Famix.ParametricEntityTyping)) {
+                logger.debug(`No ParametricEntityTyping found for ${typedEntityNode.getText()}; skipping concretization of ${typeReferenceNode.getText()}`);
+                return;
+            }
+
+            this.createFamixConcretization(genElement, typeReferenceNode.getTypeArguments(), fmxTyping);
+        });
     }
 
     public convertToRelativePath(absolutePath: string, absolutePathProject: string) {
