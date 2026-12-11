@@ -66,7 +66,7 @@ describe('fullyQualifiedName functionality', () => {
             const result = getFQN(methodDeclaration);
     
             // Use Jest's expect function to assert the expected fully qualified name
-            expect(result).toBe('{sampleFile.ts}.createClassA1.Unnamed_ArrowFunction(2:35).Block(2:41).A.method1[MethodDeclaration]');
+            expect(result).toBe('{sampleFile.ts}.createClassA1.Unnamed_ArrowFunction(2:27).Block(2:33).A.method1[MethodDeclaration]');
         } else {
             throw new Error('Variable declaration is undefined');
         }

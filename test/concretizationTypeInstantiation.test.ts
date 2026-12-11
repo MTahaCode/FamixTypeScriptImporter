@@ -3,6 +3,7 @@ import {
   Concretization,
   ParametricEntityTyping,
   ParametricInterface,
+  ParametricInvocation,
 } from "../src/lib/famix/model/famix";
 import {
   project,
@@ -51,6 +52,15 @@ instance.genericMethod<boolean, number>(true, 42);
 exportProjectSourceFilesForEndtoEndPharoTests(project, __filename);
 
 const fmxRep = importer.famixRepFromProject(project);
+
+const findInvocation = (candidateName: string, size: number) =>
+  Array.from(
+    fmxRep._getAllEntitiesWithType("ParametricInvocation") as Set<ParametricInvocation>,
+  ).find(
+    (inv) =>
+      Array.from(inv.candidates).some((c) => c.name === candidateName) &&
+      inv.concretizations.size === size,
+  );
 
 describe("Tests for concretization", () => {
   it("should parse generics", () => {
@@ -166,71 +176,25 @@ describe("Tests for concretization", () => {
     expect(functionTypings.length).toBe(2);
   });
 
-  it("should contain one concretization in ParametricEntityTyping for genericFunction<number>", () => {
-    const typings = Array.from(
-      fmxRep._getAllEntitiesWithType(
-        "ParametricEntityTyping",
-      ) as Set<ParametricEntityTyping>,
-    );
-
-    const typing = typings.find(
-      (typing) =>
-        typing.declaredType.name === "void" &&
-        typing.concretizations.size === 1,
-    );
-
-    expect(typing).toBeTruthy();
-
-    if (!typing) return;
-
-    expect(typing.concretizations.size).toBe(1);
-
-    const concretization = Array.from(typing.concretizations)[0];
-
-    expect(concretization.typeParameter.name).toBe("T");
-    expect(concretization.typeArgument.name).toBe("number");
-
-    expect(concretization.triggeringAssociation).toBe(typing);
+  it("should contain a ParametricInvocation of genericFunction with 1 concretization(s)", () => {
+    const invocation = findInvocation("genericFunction", 1);
+    expect(invocation).toBeTruthy();
+    if (!invocation) return;
+    const concretizations = Array.from(invocation.concretizations);
+    const byParam = (n: string) => concretizations.find((c) => c.typeParameter.name === n);
+    expect(byParam("T")?.typeArgument.name).toBe("number");
+    concretizations.forEach((c) => expect(c.triggeringAssociation).toBe(invocation));
   });
 
-  it("should contain two concretizations in ParametricEntityTyping for genericFunction<number, string>", () => {
-    const typings = Array.from(
-      fmxRep._getAllEntitiesWithType(
-        "ParametricEntityTyping",
-      ) as Set<ParametricEntityTyping>,
-    );
-
-    const typing = typings.find(
-      (typing) =>
-        typing.declaredType.name === "void" &&
-        typing.concretizations.size === 2,
-    );
-
-    expect(typing).toBeTruthy();
-
-    if (!typing) return;
-
-    const concretizations = Array.from(typing.concretizations);
-
-    expect(concretizations.length).toBe(2);
-
-    const concretizationT = concretizations.find(
-      (c) => c.typeParameter.name === "T",
-    );
-
-    const concretizationU = concretizations.find(
-      (c) => c.typeParameter.name === "U",
-    );
-
-    expect(concretizationT).toBeTruthy();
-    expect(concretizationU).toBeTruthy();
-
-    expect(concretizationT?.typeArgument.name).toBe("number");
-    expect(concretizationU?.typeArgument.name).toBe("string");
-
-    expect(concretizationT?.triggeringAssociation).toBe(typing);
-
-    expect(concretizationU?.triggeringAssociation).toBe(typing);
+  it("should contain a ParametricInvocation of genericFunction with 2 concretization(s)", () => {
+    const invocation = findInvocation("genericFunction", 2);
+    expect(invocation).toBeTruthy();
+    if (!invocation) return;
+    const concretizations = Array.from(invocation.concretizations);
+    const byParam = (n: string) => concretizations.find((c) => c.typeParameter.name === n);
+    expect(byParam("T")?.typeArgument.name).toBe("number");
+    expect(byParam("U")?.typeArgument.name).toBe("string");
+    concretizations.forEach((c) => expect(c.triggeringAssociation).toBe(invocation));
   });
 
   it("should contain ParametricEntityTyping for genericMethod invocations", () => {
@@ -247,68 +211,24 @@ describe("Tests for concretization", () => {
     expect(methodTypings.length).toBe(2);
   });
 
-  it("should contain one concretization in ParametricEntityTyping for genericMethod<boolean>", () => {
-    const typings = Array.from(
-      fmxRep._getAllEntitiesWithType(
-        "ParametricEntityTyping",
-      ) as Set<ParametricEntityTyping>,
-    );
-
-    const typing = typings.find(
-      (typing) =>
-        typing.declaredType.name === "void" &&
-        typing.concretizations.size === 1,
-    );
-
-    expect(typing).toBeTruthy();
-
-    if (!typing) return;
-
-    const concretization = Array.from(typing.concretizations)[0];
-
-    expect(concretization.typeParameter.name).toBe("T");
-    expect(concretization.typeArgument.name).toBe("boolean");
-
-    expect(concretization.triggeringAssociation).toBe(typing);
+  it("should contain a ParametricInvocation of genericMethod with 1 concretization(s)", () => {
+    const invocation = findInvocation("genericMethod", 1);
+    expect(invocation).toBeTruthy();
+    if (!invocation) return;
+    const concretizations = Array.from(invocation.concretizations);
+    const byParam = (n: string) => concretizations.find((c) => c.typeParameter.name === n);
+    expect(byParam("T")?.typeArgument.name).toBe("boolean");
+    concretizations.forEach((c) => expect(c.triggeringAssociation).toBe(invocation));
   });
 
-  it("should contain two concretizations in ParametricEntityTyping for genericMethod<boolean, number>", () => {
-    const typings = Array.from(
-      fmxRep._getAllEntitiesWithType(
-        "ParametricEntityTyping",
-      ) as Set<ParametricEntityTyping>,
-    );
-
-    const typing = typings.find(
-      (typing) =>
-        typing.declaredType.name === "void" &&
-        typing.concretizations.size === 2,
-    );
-
-    expect(typing).toBeTruthy();
-
-    if (!typing) return;
-
-    const concretizations = Array.from(typing.concretizations);
-
-    expect(concretizations.length).toBe(2);
-
-    const concretizationT = concretizations.find(
-      (c) => c.typeParameter.name === "T",
-    );
-
-    const concretizationU = concretizations.find(
-      (c) => c.typeParameter.name === "U",
-    );
-
-    expect(concretizationT).toBeTruthy();
-    expect(concretizationU).toBeTruthy();
-
-    expect(concretizationT?.typeArgument.name).toBe("boolean");
-    expect(concretizationU?.typeArgument.name).toBe("number");
-
-    expect(concretizationT?.triggeringAssociation).toBe(typing);
-
-    expect(concretizationU?.triggeringAssociation).toBe(typing);
+  it("should contain a ParametricInvocation of genericMethod with 2 concretization(s)", () => {
+    const invocation = findInvocation("genericMethod", 2);
+    expect(invocation).toBeTruthy();
+    if (!invocation) return;
+    const concretizations = Array.from(invocation.concretizations);
+    const byParam = (n: string) => concretizations.find((c) => c.typeParameter.name === n);
+    expect(byParam("T")?.typeArgument.name).toBe("boolean");
+    expect(byParam("U")?.typeArgument.name).toBe("number");
+    concretizations.forEach((c) => expect(c.triggeringAssociation).toBe(invocation));
   });
 });

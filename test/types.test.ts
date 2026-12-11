@@ -87,7 +87,11 @@ describe('Tests for types', () => {
     });
 
     it("should have types.ts for container", () => {
-        expect(types[0].container).toBe(theFile);
+        const classA = fmxRep._getFamixClass("{types.ts}.A[ClassDeclaration]");
+        const classB = fmxRep._getFamixClass("{types.ts}.B<T>[ClassDeclaration]");
+        expect(classA?.parentContainerEntity).toBe(theFile);
+        expect(classB?.parentContainerEntity).toBe(theFile);
+        expect(theTypeParameter?.genericEntity).toBe(classB);
     });
 
     it("should have an IndexedFileAnchor with a filename of 'types.ts' for B<T>", () => {

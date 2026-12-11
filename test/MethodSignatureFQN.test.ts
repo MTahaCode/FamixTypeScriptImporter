@@ -56,10 +56,11 @@ describe('Method Signature FQN Generation with Return Type', () => {
         const method1 = methods[0];
         expect(method1).toBeDefined();
         
-        const returnTypeFQN = '{SourceFile1.ts}.Interface1.method1(string|symbol|Function|GenericType<TInput>):TOutput[ReturnType]';
-        const famixReturnType = fmxRep.getFamixEntityByFullyQualifiedName(returnTypeFQN);
-        expect(famixReturnType).toBeTruthy();
-        expect((famixReturnType! as Famix.Type).name).toBe('TOutput');
+        // return type resolves to the method's own type parameter TOutput
+        const famixMethod = fmxRep._getFamixMethod('{SourceFile1.ts}.Interface1.method1(string|symbol|Function|GenericType<TInput>):TOutput[MethodSignature]');
+        const famixReturnType = famixMethod?.typing?.declaredType;
+        expect(famixReturnType).toBeInstanceOf(Famix.TypeParameter);
+        expect(famixReturnType!.name).toBe('TOutput');
     });
 
     it('should generate correct FQN for second method1 signature', () => {
@@ -78,10 +79,10 @@ describe('Method Signature FQN Generation with Return Type', () => {
         const method2 = methods[1];
         expect(method2).toBeDefined();
         
-        const returnTypeFQN = '{SourceFile1.ts}.Interface1.2.method1(string|symbol|Function|GenericType<TInput>,{strict?:boolean;each?:false;}):TOutput[ReturnType]';
-        const famixReturnType = fmxRep.getFamixEntityByFullyQualifiedName(returnTypeFQN);
-        expect(famixReturnType).toBeTruthy();
-        expect((famixReturnType! as Famix.Type).name).toBe('TOutput');
+        const famixMethod = fmxRep._getFamixMethod('{SourceFile1.ts}.Interface1.2.method1(string|symbol|Function|GenericType<TInput>,{strict?:boolean;each?:false;}):TOutput[MethodSignature]');
+        const famixReturnType = famixMethod?.typing?.declaredType;
+        expect(famixReturnType).toBeInstanceOf(Famix.TypeParameter);
+        expect(famixReturnType!.name).toBe('TOutput');
     });
 
     it('should generate correct FQN for third method1 signature', () => {
