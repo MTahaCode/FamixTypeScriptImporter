@@ -842,34 +842,9 @@ export class EntityDictionary {
         if (tsMorphElement && (TypeNode.isFunctionDeclaration(tsMorphElement) || TypeNode.isMethodDeclaration(tsMorphElement) || TypeNode.isArrowFunction(tsMorphElement))) {
             const isParameterized = tsMorphElement.getTypeParameters().length > 0;
             if (isParameterized) {
-                
-
+                // Call-site concretizations live on ParametricInvocation
+                // (see createFamixConcretizationFunctionInstantiation).
                 fmxEntityTyping = new Famix.ParametricEntityTyping();
-
-                const calls = tsMorphElement
-                    .getSourceFile()
-                    .getDescendantsOfKind(ts.SyntaxKind.CallExpression)
-                    .filter(call => {
-                        const expression = call.getExpression();
-                        if (!TypeNode.isArrowFunction(tsMorphElement)) {
-                            console.log(`Comparing expression.getText(): ${expression.getText().replace("instance.", '')} with tsMorphElement.getName(): ${tsMorphElement.getName()}`);
-                            return expression.getText().replace("instance.", '') === tsMorphElement.getName();
-                        }
-                        console.log(`Comparing expression.getText(): ${expression.getText().replace("instance.", '')} with tsMorphElement.getName(): ${this.createOrGetFamixArrowFunction(tsMorphElement, {}).name}`);
-                        return expression.getText().replace("instance.", '') === this.createOrGetFamixArrowFunction(tsMorphElement, {}).name; //arrow function names are generated
-                    });
-
-                calls.forEach(call => {
-                    const args = call.getTypeArguments();
-
-                    if (args.length > 0) {
-                        this.createFamixConcretization(
-                            entity as Famix.ParametricFunction,
-                            args,
-                            fmxEntityTyping as Famix.ParametricEntityTyping
-                        );
-                    }
-                });
             }
         }
 
